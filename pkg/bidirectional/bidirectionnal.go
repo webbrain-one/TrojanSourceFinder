@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"unicode"
 
 	"golang.org/x/tools/godoc/util"
 	"golang.org/x/tools/godoc/vfs"
@@ -61,17 +62,29 @@ var (
 // 	0x2069: "PDI",
 // }
 
-// IsBidirectionalAlgorithm reports whether the rune is a bidirectionnal character as defined
-// by Unicode's bidirectional algorithm property;
-// This is:
-// - Implicit Directional Formatting Characters: U+200E (LRM), U+200F (RLM), U+061C (ALM)
-// - Explicit Directional Embedding and Override Formatting Characters: U+202A (LRE), U+202B (RLE), U+202D (LRO), U+202E (RLO), U+202C (PDF)
-// - Explicit Directional Isolate Formatting Characters: U+2066 (LRI), U+2067 (RLI), U+2068 (FSI), U+2069 (PDI).
+// IsBidirectionalAlgorithm reports whether the rune is a bidirectional character or other
+// potentially malicious Unicode character (e.g., variant selectors, surrogates, unassigned).
+// This includes:
+// - Bidirectional control characters (LRM, RLM, ALM, LRE, RLE, PDF, LRO, RLO, LRI, RLI, FSI, PDI)
+// - Variant Selectors: U+FE00–U+FE0F, U+E0100–U+E01EF
+// - Unassigned code points
+// - Surrogates: U+D800–U+DFFF
 func IsBidirectionalAlgorithm(r rune) bool {
 	if _, isIn := BidirectionalCharactersDict[r]; isIn {
 		return true
 	}
-
+	// Variant Selectors (U+FE00–U+FE0F, U+E0100–U+E01EF)
+	if (r >= 0xFE00 && r <= 0xFE0F) || (r >= 0xE0100 && r <= 0xE01EF) {
+		return true
+	}
+	// Unassigned code points
+	if unicode.Is(unicode.Unassigned, r) {
+		return true
+	}
+	// Surrogates (U+D800–U+DFFF)
+	if r >= 0xD800 && r <= 0xDFFF {
+		return true
+	}
 	return false
 }
 
@@ -96,6 +109,13 @@ func getEvilLine(str string, color bool) (exorcisedStr string) {
 				exorcisedStr += utils.Bold(utils.RedForeground(s))
 			} else {
 				exorcisedStr += s
+			}
+		} else if IsBidirectionalAlgorithm(c) {
+			label := prefix + "DANGEROUS_UNICODE" + suffix
+			if color {
+				exorcisedStr += utils.Bold(utils.RedForeground(label))
+			} else {
+				exorcisedStr += label
 			}
 		} else {
 			exorcisedStr += string(c)
